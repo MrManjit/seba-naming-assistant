@@ -14,6 +14,10 @@ def words(s):
     return re.findall(r'[A-Za-z]+|\d+(?:\.\d+)?',s)
 
 def enhance_lookup(original_lookup, internal, official, descriptions):
+    def normalize_abbreviation(abbr):
+        abbr=str(abbr or '').strip()
+        return abbr[:1].upper()+abbr[1:] if abbr else abbr
+
     # Bootstrap anchors are generic, not parameter-specific overrides.
     anchors={'cooling':'Clg','heating':'Htg','maximum':'Max','minimum':'Min',
              'temperature':'Tmp','setpoint':'Spt','fan':'Fan','status':'Sts',
@@ -42,7 +46,7 @@ def enhance_lookup(original_lookup, internal, official, descriptions):
             if word in anchors:continue
             candidate,count=candidates.most_common(1)[0]
             if count>=2 or len(candidates)==1:
-                anchors[word]=candidate
+                anchors[word]=normalize_abbreviation(candidate)
     # Infer reusable multi-word phrases from repeated Schneider description
     # suffixes and corresponding code suffixes. For example, Exhaust Air
     # Relative Humidity -> EaRh and Room Relative Humidity -> RmRh.
@@ -68,6 +72,30 @@ def enhance_lookup(original_lookup, internal, official, descriptions):
                 if 2<=len(suffix)<=14:candidates[suffix]+=1
         for abbr,count in candidates.items():
             if count>=2:phrase_votes[phrase][abbr]+=count
+    # Learn reusable two-to-four-word abbreviations directly from
+    # Schneider name/description pairs. Require repeated support.
+    direct_votes=defaultdict(Counter)
+    direct_observations=set()
+    for code,desc in entries:
+        ww=[w.lower() for w in words(desc)]
+        code_lower=code.casefold()
+        for length in range(2,min(5,len(ww))+1):
+            for start in range(len(ww)-length+1):
+                phrase=tuple(ww[start:start+length])
+                if not all(w in anchors for w in phrase):
+                    continue
+                abbr=''.join(anchors[w] for w in phrase)
+                if abbr.casefold() in code_lower:
+                    key=(phrase,normalize_abbreviation(abbr),code_lower)
+                    if key not in direct_observations:
+                        direct_observations.add(key)
+                        direct_votes[phrase][normalize_abbreviation(abbr)]+=1
+    for phrase,candidates in direct_votes.items():
+        if phrase in phrase_votes:
+            continue
+        candidate,count=candidates.most_common(1)[0]
+        if count>=2:
+            phrase_votes[phrase][candidate]+=count
     # A compound may also be derived from existing anchors, but only if
     # Schneider evidence exists. Prefer shorter validated suffixes when they
     # are consistent with the suffix of a longer candidate.
@@ -99,6 +127,9 @@ def enhance_lookup(original_lookup, internal, official, descriptions):
                     match=(size,phrases[phrase]);break
             if match:
                 size,abbr=match
+                # Normalize a learned compound such as filAlm to the
+                # application's Pascal-case component style.
+                abbr=abbr[:1].upper()+abbr[1:] if abbr else abbr
                 parts.append(abbr)
                 evidence.append({'word':' '.join(ww[i:i+size]),'abbreviation':abbr,'source':'Schneider phrase-inferred'})
                 i+=size
@@ -111,6 +142,40 @@ def enhance_lookup(original_lookup, internal, official, descriptions):
             else:abbr=w[:3].capitalize();origin='Fallback, review'
             parts.append(abbr);evidence.append({'word':w,'abbreviation':abbr,'source':origin})
             i+=1
+        # Merge established Schneider phrases even when a modifier separates
+        # their words. High Limit -> Hlmt is an example of a learned suffix
+        # that should not become H + Lmt in the final generated name.
+        changed=True
+        while changed:
+            changed=False
+            for phrase in sorted(phrases, key=len, reverse=True):
+                if len(phrase)<2:
+                    continue
+                word_matches=[]
+                for word in phrase:
+                    matches=[j for j,e in enumerate(evidence)
+                             if word.casefold()==str(e['word']).casefold()]
+                    if not matches:
+                        break
+                    word_matches.append(matches)
+                else:
+                    if all(len(matches)==1 for matches in word_matches):
+                        indexes=[matches[0] for matches in word_matches]
+                        if len(set(indexes))==len(indexes) and len(indexes)==len(phrase):
+                            indexes.sort()
+                            first=indexes[0]
+                            if len(indexes)>2 and indexes!=list(range(indexes[0],indexes[-1]+1)):
+                                continue
+                            if evidence[first]['abbreviation']==phrases[phrase]:
+                                continue
+                            merged={'word':' '.join(w.title() for w in phrase),
+                                    'abbreviation':normalize_abbreviation(phrases[phrase]),
+                                    'source':'Schneider phrase-inferred'}
+                            evidence=[e for j,e in enumerate(evidence) if j not in set(indexes)]
+                            evidence.insert(first,merged)
+                            parts=[e['abbreviation'] for e in evidence]
+                            changed=True
+                            break
         return ''.join(parts),evidence
     def lookup(q):
         result=original_lookup(q)

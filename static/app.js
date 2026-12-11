@@ -1,8 +1,154 @@
 const q=document.querySelector('#q');
 const box=document.querySelector('#results');
-function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
-function group(parent,title,items){const section=node('details',undefined,'group');section.open=true;const head=node('summary',undefined,'group-head');head.append(node('h3',title),node('span',String(items.length),'pill'));section.append(head);const body=node('div',undefined,'group-body');if(!items.length)body.append(node('p','None found','empty'));for(const r of items){const row=node('div',undefined,'item');row.append(node('strong',r.name),node('small',(r.source||'')+' · '+(r.detail||'')));body.append(row);}section.append(body);parent.append(section);}
-function finalSuggestion(parent,results){const stack=results.filter(r=>r.source==='Reviewed stack mapping');if(!stack.length)return;const names=[...new Set(stack.map(r=>r.name))];const panel=node('div',undefined,'recommendation');panel.append(node('div','Recommended from your stack','label'));panel.append(node('div',names.join('  ·  '),'names'));let text;if(names.length===1)text='Use this existing reviewed stack name. No new name is needed.';else if(names.length===2)text='Two reviewed stack names exist. Choose the one that matches your point context; both are retained.';else text=`${names.length} reviewed stack names exist. Review their point context before selecting one; none has been overwritten.`;panel.append(node('p',text));parent.append(panel);}
-async function run(){box.replaceChildren();const value=q.value.trim();if(!value){box.append(node('p','Enter a physical parameter to search.','empty'));return;}const wrap=node('div',undefined,'result-wrap');box.append(wrap);try{const response=await fetch('/api/lookup?q='+encodeURIComponent(value));if(!response.ok)throw Error('Search failed');const data=await response.json();finalSuggestion(wrap,data.results||[]);group(wrap,'Exact matches',data.results||[]);group(wrap,'Related names',data.related||[]);const section=node('details',undefined,'group');section.open=true;const head=node('summary',undefined,'group-head');head.append(node('h3','Generated suggestion'),node('span','Requires review','pill'));section.append(head);const body=node('div',undefined,'group-body');body.append(node('div',data.generated||'No suggestion available','generated-name'));const components=node('div',undefined,'components');for(const c of data.components||[]){const chip=node('span',undefined,'component');chip.append(node('b',c.word+' → '+c.abbreviation),document.createTextNode(' · '+c.source));components.append(chip);}body.append(components,node('p','Generated suggestions are separate from verified or reviewed mappings.','note'));section.append(body);wrap.append(section);const analysis=data.sequence_analysis;if(analysis){const seq=node('details',undefined,'group');seq.open=true;const hd=node('summary',undefined,'group-head');hd.append(node('h3','Schneider sequence evidence'),node('span',analysis.status.replaceAll('_',' '),'pill'));seq.append(hd);const bd=node('div',undefined,'group-body');if(analysis.preferred)bd.append(node('p','Best-supported existing name: '+analysis.preferred,'note'));else bd.append(node('p','No unique supported ordering. Keep all reviewed alternatives.','note'));for(const c of analysis.candidates||[]){const item=node('div',undefined,'item');item.append(node('strong',c.name),node('small',c.candidate_type+' · Exact: '+c.exact_count+' · Contains: '+c.containing_count+' · Ordered components: '+c.ordered_count+' · Examples: '+(c.examples.join(', ')||'none')));bd.append(item);}const ext=data.extended_sequence;if(ext){const sub=node('div',undefined,'extended-analysis');sub.append(node('h4','Part B · Extended sequence suggestion'));const status=node('span',ext.status.replaceAll('_',' '),'pill');sub.append(status);if(ext.suggestion)sub.append(node('div',ext.suggestion,'generated-name'));sub.append(node('p',ext.reason,'note'));const chips=node('div',undefined,'components');for(const c of ext.recognized||[]){chips.append(node('span',c.word+' → '+c.abbreviation+' · recognized','component'));}for(const c of ext.unmatched||[]){chips.append(node('span',c.word+' → '+c.abbreviation+' · unverified','component'));}sub.append(chips);if(ext.alternatives?.length)sub.append(node('p','Other provisional arrangements: '+ext.alternatives.join(' · '),'note'));if(ext.examples?.length)sub.append(node('p','Schneider sequence examples: '+ext.examples.join(', '),'note'));bd.append(sub);}seq.append(bd);wrap.append(seq);}}catch(e){wrap.replaceChildren();wrap.append(node('p','Search failed. Please retry.','empty'));}}
+
+function node(tag,text,cls){
+  const element=document.createElement(tag);
+  if(text!==undefined) element.textContent=text;
+  if(cls) element.className=cls;
+  return element;
+}
+
+function detailsGroup(parent,title,pillText,open=true){
+  const section=node('details',undefined,'group');
+  section.open=open;
+  const head=node('summary',undefined,'group-head');
+  head.append(node('h3',title),node('span',pillText,'pill'));
+  section.append(head);
+  const body=node('div',undefined,'group-body');
+  section.append(body);
+  parent.append(section);
+  return body;
+}
+
+function existingNames(parent,data){
+  const exact=data.results||[];
+  const related=data.related||[];
+  const inputBody=detailsGroup(parent,'Your Input','Physical parameter');
+  inputBody.append(node('div',data.query||q.value,'input-value'));
+  const existing=detailsGroup(parent,'Existing Names',String(exact.length)+' exact');
+  if(!exact.length) existing.append(node('p','No existing name found','empty'));
+  for(const item of exact){
+    const row=node('div',undefined,'item');
+    row.append(node('strong',item.name),node('small',(item.source||'')+(item.detail?' · '+item.detail:'')));
+    existing.append(row);
+  }
+  if(related.length){
+    existing.append(node('p','Related names','section-label'));
+    for(const item of related.slice(0,12)){
+      const row=node('div',undefined,'item');
+      row.append(node('strong',item.name),node('small',(item.source||'')+(item.detail?' · '+item.detail:'')));
+      existing.append(row);
+    }
+  }
+}
+
+function generatedSuggestion(parent,data){
+  const body=detailsGroup(parent,'Generated Suggestion','Requires review');
+  body.append(node('div',data.generated||'No suggestion available','generated-name'));
+  const components=node('div',undefined,'components');
+  for(const component of data.components||[]){
+    const chip=node('span',undefined,'component');
+    chip.append(node('b',component.word+' → '+component.abbreviation),document.createTextNode(' · '+component.source));
+    components.append(chip);
+  }
+  body.append(components,node('p','Generated suggestions are separate from verified or reviewed mappings.','note'));
+  for(const collision of data.collisions||[]){
+    body.append(node('p','Abbreviation collision: '+collision.words.join(' and ')+' both use '+collision.abbreviation+'.','collision-note'));
+  }
+}
+
+function sequenceAnalysis(parent,data){
+  const analysis=data.sequence_analysis||{};
+  const body=detailsGroup(parent,'Schneider Sequence Analysis','Evidence');
+  const evidence=node('div',undefined,'extended-analysis');
+  evidence.append(node('h4','Part A · Schneider Sequence Evidence'));
+  if(analysis.status==='insufficient_evidence'){
+    evidence.append(node('p','Schneider does not provide enough similar examples to confirm this sequence.','note'));
+  }else if(analysis.status==='ambiguous'){
+    evidence.append(node('p','Some naming components match Schneider patterns, but the evidence is inconclusive.','note'));
+  }else if(analysis.preferred){
+    evidence.append(node('p','Schneider evidence most strongly supports '+analysis.preferred+'.','note'));
+  }
+  body.append(evidence);
+  for(const candidate of analysis.candidates||[]){
+    const item=node('div',undefined,'item');
+    item.append(node('strong',candidate.name),node('small',candidate.candidate_type+' · Exact: '+candidate.exact_count+' · Similar names: '+candidate.containing_count+' · Examples: '+(candidate.examples.join(', ')||'none')));
+    body.append(item);
+  }
+  const ext=data.extended_sequence||{};
+  const extended=node('div',undefined,'extended-analysis');
+  extended.append(node('h4','Part B · Extended Sequence Suggestion'));
+  if(ext.suggestion) extended.append(node('div',ext.suggestion,'generated-name'));
+  if(ext.status==='insufficient_evidence'){
+    extended.append(node('p','Schneider does not provide enough similar examples to confirm this sequence.','note'));
+  }else if(ext.status==='partial_evidence'||ext.status==='ambiguous'||ext.status==='some_evidence'){
+    extended.append(node('p','Some naming components match Schneider patterns.','note'));
+  }else{
+    extended.append(node('p',ext.reason||'Schneider sequence evidence is available.','note'));
+  }
+  const chips=node('div',undefined,'components');
+  for(const component of ext.recognized||[]){
+    chips.append(node('span',component.word+' → '+component.abbreviation+' · matches patterns','component'));
+  }
+  for(const component of ext.unmatched||[]){
+    chips.append(node('span',component.word+' → '+component.abbreviation+' · unverified','component'));
+  }
+  extended.append(chips);
+  if(ext.alternatives&&ext.alternatives.length){
+    extended.append(node('p','Other provisional arrangements: '+ext.alternatives.join(' · '),'note'));
+  }
+  if(ext.examples&&ext.examples.length){
+    const references=node('div',undefined,'matching-examples');
+    references.append(node('p','Matching Schneider examples','section-label'));
+    ext.examples.slice(0,5).forEach(example=>references.append(node('span',example,'example-chip')));
+    extended.append(references);
+  }
+  body.append(extended);
+}
+
+function richText(text){
+  const fragment=document.createDocumentFragment();
+  const parts=text.split(/(\*\*[^*]+\*\*)/g);
+  for(const part of parts){
+    if(part.startsWith('**')&&part.endsWith('**')){
+      fragment.append(node('strong',part.slice(2,-2)));
+    }else if(part){
+      fragment.append(document.createTextNode(part));
+    }
+  }
+  return fragment;
+}
+
+function finalSuggestion(parent,data){
+  const recommendation=data.final_recommendation||{};
+  const body=detailsGroup(parent,'Final Suggestion','Recommended',true);
+  const panel=node('div',undefined,'recommendation');
+  panel.append(node('div','Final recommendation','label'));
+  const text=node('p',undefined,'final-text');
+  text.append(richText(recommendation.text||'No recommendation is available.'));
+  panel.append(text);
+  body.append(panel);
+}
+
+async function run(){
+  box.replaceChildren();
+  const value=q.value.trim();
+  if(!value){box.append(node('p','Enter a physical parameter to search.','empty'));return;}
+  const wrap=node('div',undefined,'result-wrap');
+  box.append(wrap);
+  try{
+    const response=await fetch('/api/lookup?q='+encodeURIComponent(value));
+    if(!response.ok)throw Error('Search failed');
+    const data=await response.json();
+    existingNames(wrap,data);
+    generatedSuggestion(wrap,data);
+    sequenceAnalysis(wrap,data);
+    finalSuggestion(wrap,data);
+  }catch(error){
+    wrap.replaceChildren();
+    wrap.append(node('p','Search failed. Please retry.','empty'));
+  }
+}
+
 document.querySelector('#go').addEventListener('click',run);
-q.addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+q.addEventListener('keydown',event=>{if(event.key==='Enter')run();});

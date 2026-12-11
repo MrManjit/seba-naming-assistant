@@ -39,10 +39,14 @@ def base_lookup(q):
  return {'query':q,'results':results,'related':related,'generated':None}
 lookup=enhance_lookup(base_lookup,internal,official,descriptions)
 
-from sequence import sequence_evidence, extended_sequence
+from sequence import sequence_evidence, extended_sequence, final_recommendation
 _previous_lookup=lookup
 def lookup(q):
     result=_previous_lookup(q)
     result["sequence_analysis"]=sequence_evidence(q,result.get("results",[]),official,result.get("generated"))
     result["extended_sequence"]=extended_sequence(q,result.get("components",[]),official,result.get("generated"))
+    result["final_recommendation"]=final_recommendation(
+        result.get("results",[]),result["sequence_analysis"],result["extended_sequence"],result.get("generated")
+    )
+    result["collisions"]=result["extended_sequence"].get("collisions",[])
     return result
