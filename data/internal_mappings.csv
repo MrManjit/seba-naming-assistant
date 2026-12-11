@@ -1,0 +1,9 @@
+physical_parameter,seba_name
+Area,Surface
+MaximumDemand,MaxDmd
+CoolingDemand,ClgDmnd
+EffectiveSetpoint,EffSpt
+EffectiveSetpoint,SptEff
+SupplyFanSpeed,SaFanSpd
+RoomTemperature,RmTmp
+LowFanSpeedControl,FanLoCmd
