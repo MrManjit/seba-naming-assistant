@@ -16,3 +16,5 @@ Open http://127.0.0.1:5000
 
 ## Important provenance
 The reviewed stack CSV was carefully reconstructed from the final list pasted in the conversation, rather than read from the original edited workbook. The historical manual CSV was reconstructed from the earlier pasted mapping list; entries without a mapped name were excluded. Review both CSVs before production use. Generated names are suggestions, not Schneider approvals.
+
+_______________________________________________________________
