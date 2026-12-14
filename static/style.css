@@ -13,3 +13,4 @@ details.group>summary{cursor:pointer;list-style:none;user-select:none}details.gr
 .matching-examples{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
 .matching-examples .section-label{flex-basis:100%;margin:0 0 2px}
 .example-chip{background:#edf8ef;border:1px solid #cfe4d4;border-radius:8px;padding:6px 9px;font-size:12px;color:#305c3c}
+.example-chip small{display:block;color:var(--muted);font-size:10px;margin-top:3px}

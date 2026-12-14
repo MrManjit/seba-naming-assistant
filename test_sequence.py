@@ -36,6 +36,21 @@ class SequenceRegressionTests(unittest.TestCase):
         self.assertEqual(data["generated"], "MaxClgDmnd")
         self.assertEqual(data["extended_sequence"]["suggestion"], "MaxClgDmnd")
 
+    def test_examples_are_ranked_by_input_component_coverage(self):
+        data = self.lookup("MaximumDemand")["extended_sequence"]
+        details = data["example_details"]
+        self.assertEqual(len(details), 5)
+        self.assertTrue(all(item["matched_count"] >= 1 for item in details))
+        represented = {
+            component["word"]
+            for item in details
+            for component in item["matched_components"]
+        }
+        self.assertIn("Maximum", represented)
+        self.assertIn("Demand", represented)
+        counts = [item["matched_count"] for item in details]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+
     def test_filter_alarm_setpoint_is_preserved_naturally(self):
         data = self.lookup("FilterAlarmSetpoint")
         self.assertEqual(data["generated"], "FilAlmSpt")

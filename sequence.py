@@ -70,6 +70,126 @@ def _candidate_support(candidate_parts, names):
             "examples": examples}
 
 
+def _component_spans(name, abbreviation):
+    tokens = re.findall(r"[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z]?[a-z]+|\d+", name)
+    target = abbreviation.casefold()
+    spans = []
+    for start in range(len(tokens)):
+        value = ""
+        for end in range(start, len(tokens)):
+            value += tokens[end].casefold()
+            if value == target:
+                spans.append((start, end + 1))
+                break
+            if len(value) >= len(target):
+                break
+    return spans
+
+
+def _example_details(parts, names, limit=5):
+    ranked = []
+    for name in names:
+        spans = [_component_spans(name, part["abbreviation"]) for part in parts]
+        memo = {}
+
+        def match_any(index, occupied):
+            key = (index, occupied)
+            if key in memo:
+                return memo[key]
+            if index == len(parts):
+                return ()
+            best = match_any(index + 1, occupied)
+            for start, end in spans[index]:
+                mask = sum(1 << position for position in range(start, end))
+                if occupied & mask:
+                    continue
+                candidate = (index,) + match_any(index + 1, occupied | mask)
+                if len(candidate) > len(best):
+                    best = candidate
+            memo[key] = best
+            return best
+
+        matched = match_any(0, 0)
+        ordered_memo = {}
+
+        def match_ordered(index, cursor):
+            key = (index, cursor)
+            if key in ordered_memo:
+                return ordered_memo[key]
+            if index == len(parts):
+                return ()
+            best = match_ordered(index + 1, cursor)
+            for start, end in spans[index]:
+                if start < cursor:
+                    continue
+                candidate = ((index, start, end),) + match_ordered(index + 1, end)
+                if len(candidate) > len(best):
+                    best = candidate
+            ordered_memo[key] = best
+            return best
+
+        ordered = match_ordered(0, 0)
+        matched_set = set(matched)
+        ordered_indices = {item[0] for item in ordered}
+        adjacent_pairs = sum(
+            1 for left, right in zip(ordered, ordered[1:])
+            if left[0] + 1 == right[0] and left[2] == right[1]
+        )
+        ranked.append({
+            "name": name,
+            "matched_indices": matched_set,
+            "ordered_count": len(ordered_indices),
+            "adjacent_pairs": adjacent_pairs,
+            "score": (len(matched_set), len(ordered_indices), adjacent_pairs,
+                      int(len(ordered_indices) == len(parts))),
+        })
+
+    ranked.sort(key=lambda item: (-item["score"][0], -item["score"][1],
+                                  -item["score"][2], -item["score"][3], item["name"]))
+    selected = []
+
+    def add(item):
+        if item not in selected and len(selected) < limit:
+            selected.append(item)
+
+    for item in ranked:
+        if item["score"][0] == len(parts) and item["score"][3]:
+            add(item)
+    for item in ranked:
+        if len(selected) >= limit:
+            break
+        add(item)
+
+    for part_index in range(len(parts)):
+        if any(part_index in item["matched_indices"] for item in selected):
+            continue
+        replacement = next((index for index in range(len(selected) - 1, -1, -1)
+                            if selected[index]["score"][0] < len(parts)), None)
+        reference = next((item for item in ranked if part_index in item["matched_indices"]
+                          and item not in selected), None)
+        if reference is None:
+            continue
+        if len(selected) < limit:
+            selected.append(reference)
+        elif replacement is not None:
+            selected[replacement] = reference
+
+    output = []
+    for item in selected[:limit]:
+        indices = sorted(item["matched_indices"])
+        output.append({
+            "name": item["name"],
+            "matched_components": [
+                {"word": parts[index]["word"], "abbreviation": parts[index]["abbreviation"]}
+                for index in indices
+            ],
+            "matched_count": len(indices),
+            "ordered_count": item["ordered_count"],
+            "adjacent_pairs": item["adjacent_pairs"],
+        })
+    return output
+
+
 def sequence_evidence(query, results, official, generated=None):
     names = _schneider_names(official)
     stack = list(dict.fromkeys(
@@ -221,9 +341,11 @@ def extended_sequence(query, components, official, generated=None):
         row["name"] for row in ranked
         if row["name"] != suggestion and row["support"]["score"] >= natural_score
     ))[:4]
-    examples = winner_support["examples"][:5]
+    example_details = _example_details(winner["parts"], names)
+    examples = [item["name"] for item in example_details]
     return {"status": status, "recognized": recognized, "unmatched": unmatched,
             "suggestion": suggestion, "alternatives": alternatives, "examples": examples,
+            "example_details": example_details,
             "supporting_count": winner_support["score"],
             "reason": reason, "collisions": collisions}
 

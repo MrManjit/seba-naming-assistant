@@ -100,7 +100,15 @@ function sequenceAnalysis(parent,data){
   if(ext.examples&&ext.examples.length){
     const references=node('div',undefined,'matching-examples');
     references.append(node('p','Matching Schneider examples','section-label'));
-    ext.examples.slice(0,5).forEach(example=>references.append(node('span',example,'example-chip')));
+    const details=ext.example_details||[];
+    ext.examples.slice(0,5).forEach((example,index)=>{
+      const chip=node('span',undefined,'example-chip');
+      chip.append(node('b',example));
+      const matched=(details[index]?.matched_components||[])
+        .map(component=>component.word+' ('+component.abbreviation+')');
+      if(matched.length) chip.append(node('small','Matches: '+matched.join(', ')));
+      references.append(chip);
+    });
     extended.append(references);
   }
   body.append(extended);
